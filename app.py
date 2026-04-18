@@ -37,55 +37,78 @@ def format_srt_timestamp(seconds: float) -> str:
     return f"{hours:02}:{minutes:02}:{secs:02},{millis:03}"
 
 
-def split_japanese_text(text: str, max_chars: int = 20) -> str:
-    """字幕テキストを最大2行に分割する。"""
+def _is_keyword_char(ch: str) -> bool:
+    """漢字・カタカナ・英数字はキーワード構成文字とみなす。"""
+    cp = ord(ch)
+    if 0x4E00 <= cp <= 0x9FFF or 0x3400 <= cp <= 0x4DBF:  # 漢字
+        return True
+    if 0x30A0 <= cp <= 0x30FF:  # カタカナ
+        return True
+    if ch.isascii() and ch.isalnum():  # 英数字
+        return True
+    return False
+
+
+def _is_safe_break(text: str, pos: int) -> bool:
+    """pos の位置で切ってもキーワードの途中にならないか判定。"""
+    if pos <= 0 or pos >= len(text):
+        return False
+    # 切断点の前後が両方キーワード文字ならNG（キーワード途中）
+    if _is_keyword_char(text[pos - 1]) and _is_keyword_char(text[pos]):
+        return False
+    return True
+
+
+def split_japanese_text(text: str, max_chars: int = 22) -> str:
+    """字幕テキストを最大2行に分割する。キーワードの途中では切らない。"""
     if len(text) <= max_chars:
         return text
 
-    # 優先度順: 句読点 → 文末表現 → 助詞（自然な文節区切り） → 接続助詞
-    break_pattern_groups = [
-        ['。', '、', '！', '？', '…', '　', '」', '）'],
-        ['ます', 'です', 'ました', 'でした', 'ません', 'ない', 'った', 'した'],
-        ['を', 'に', 'が', 'は', 'で', 'と', 'も', 'へ', 'の', 'や', 'か'],
-        ['って', 'ので', 'から', 'けど', 'ても', 'ては', 'では', 'ければ', 'ながら'],
+    import re
+
+    # 助詞・句読点の後ろで分割できる位置を全て列挙
+    # パターンにマッチした直後の位置が候補
+    break_patterns = [
+        r'[。、！？…　」）]',
+        r'(?:ます|です|ました|でした|ません|ない|った|した)(?=[^a-zA-Z]|$)',
+        r'[をにがはでともへのやか](?=[ぁ-んァ-ヶ一-龥])',
+        r'(?:って|ので|から|けど|ても|ては|では|ければ|ながら)',
     ]
 
-    # テキスト全体のほぼ中央で1回だけ分割（2行制限）
+    candidates = []
+    for pattern in break_patterns:
+        for m in re.finditer(pattern, text):
+            pos = m.end()
+            if 3 <= pos <= len(text) - 2:
+                candidates.append(pos)
+
+    if not candidates:
+        # パターンなし：中央付近で安全な位置を探す
+        target = len(text) // 2
+        for offset in range(0, len(text) // 2):
+            for p in [target + offset, target - offset]:
+                if 3 <= p <= len(text) - 2 and _is_safe_break(text, p):
+                    return text[:p] + '\n' + text[p:]
+        return text
+
+    # 中央に最も近い候補を選ぶ
     target = len(text) // 2
-    search_start = max(target - 8, 3)
-    search_end = min(target + 8, len(text) - 1)
-    search_zone = text[search_start:search_end]
-
-    best_pos = -1
-    for patterns in break_pattern_groups:
-        candidates = []
-        for pattern in patterns:
-            idx = 0
-            while True:
-                pos = search_zone.find(pattern, idx)
-                if pos == -1:
-                    break
-                cut_pos = search_start + pos + len(pattern)
-                candidates.append(cut_pos)
-                idx = pos + 1
-        if candidates:
-            # targetに最も近い位置を選ぶ
-            best_pos = min(candidates, key=lambda c: abs(c - target))
-            break
-
-    if best_pos > 0:
-        return text[:best_pos] + '\n' + text[best_pos:]
-
-    # パターンが見つからない場合、中央付近で分割
-    return text[:target] + '\n' + text[target:]
+    best = min(candidates, key=lambda c: abs(c - target))
+    return text[:best] + '\n' + text[best:]
 
 
 def generate_japanese_srt(input_path: Path, srt_path: Path) -> None:
     import gc
     from faster_whisper import WhisperModel
 
-    model = WhisperModel("small", device="cpu", compute_type="int8")
-    segments_iter, _info = model.transcribe(str(input_path), language="ja")
+    model = WhisperModel("large-v3", device="cpu", compute_type="int8")
+    segments_iter, _info = model.transcribe(
+        str(input_path),
+        language="ja",
+        beam_size=5,
+        vad_filter=True,
+        vad_parameters=dict(min_silence_duration_ms=500),
+    )
     segments = list(segments_iter)
     del model
     gc.collect()
