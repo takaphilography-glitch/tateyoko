@@ -22,7 +22,8 @@ body {
 
 h1 {
   margin: 0 0 10px;
-  font-size: 2rem;
+  font-size: clamp(1.3rem, 5vw, 2rem);
+  white-space: nowrap;
 }
 
 .subtitle {

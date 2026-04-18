@@ -37,33 +37,44 @@ def format_srt_timestamp(seconds: float) -> str:
     return f"{hours:02}:{minutes:02}:{secs:02},{millis:03}"
 
 
-def split_japanese_text(text: str, max_chars: int = 18) -> str:
+def split_japanese_text(text: str, max_chars: int = 20) -> str:
     if len(text) <= max_chars:
         return text
+
+    # 優先度順: 句読点 → 文末表現 → 助詞（自然な文節区切り） → 接続助詞
     break_pattern_groups = [
         ['。', '、', '！', '？', '…', '　', '」', '）'],
         ['ます', 'です', 'ました', 'でした', 'ません', 'ない', 'った', 'した'],
+        ['を', 'に', 'が', 'は', 'で', 'と', 'も', 'へ', 'の', 'や', 'か'],
         ['って', 'ので', 'から', 'けど', 'ても', 'ては', 'では', 'ければ', 'ながら'],
     ]
+
     lines = []
     remaining = text
     while len(remaining) > max_chars:
         best_pos = -1
         for patterns in break_pattern_groups:
+            candidates = []
             for pattern in patterns:
                 pos = remaining[:max_chars].rfind(pattern)
                 if pos != -1:
                     cut_pos = pos + len(pattern)
-                    if cut_pos > best_pos and cut_pos < len(remaining):
-                        best_pos = cut_pos
-            if best_pos > 0:
+                    if 4 <= cut_pos < len(remaining):
+                        candidates.append(cut_pos)
+            if candidates:
+                # 行の長さがmax_charsの半分以上になる位置を優先
+                half = max_chars // 2
+                good = [c for c in candidates if c >= half]
+                best_pos = max(good) if good else max(candidates)
                 break
+
         if best_pos > 0:
             lines.append(remaining[:best_pos])
             remaining = remaining[best_pos:]
         else:
-            lines.append(remaining)
-            remaining = ""
+            lines.append(remaining[:max_chars])
+            remaining = remaining[max_chars:]
+
     if remaining:
         lines.append(remaining)
     return '\n'.join(lines)
