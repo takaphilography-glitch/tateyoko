@@ -73,7 +73,7 @@ def generate_japanese_srt(input_path: Path, srt_path: Path) -> None:
     import gc
     from faster_whisper import WhisperModel
 
-    model = WhisperModel("tiny", device="cpu", compute_type="int8")
+    model = WhisperModel("small", device="cpu", compute_type="int8")
     segments_iter, _info = model.transcribe(str(input_path), language="ja")
     segments = list(segments_iter)
     del model
@@ -104,6 +104,7 @@ def build_output_codec_args(output_ext: str) -> list[str]:
         ]
     codec_args = [
         "-c:v", "libx264", "-preset", "faster", "-crf", "20",
+        "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "128k",
         "-threads", "0", "-metadata:s:v:0", "rotate=0",
     ]
