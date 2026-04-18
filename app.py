@@ -38,6 +38,7 @@ def format_srt_timestamp(seconds: float) -> str:
 
 
 def split_japanese_text(text: str, max_chars: int = 20) -> str:
+    """字幕テキストを最大2行に分割する。"""
     if len(text) <= max_chars:
         return text
 
@@ -49,35 +50,34 @@ def split_japanese_text(text: str, max_chars: int = 20) -> str:
         ['って', 'ので', 'から', 'けど', 'ても', 'ては', 'では', 'ければ', 'ながら'],
     ]
 
-    lines = []
-    remaining = text
-    while len(remaining) > max_chars:
-        best_pos = -1
-        for patterns in break_pattern_groups:
-            candidates = []
-            for pattern in patterns:
-                pos = remaining[:max_chars].rfind(pattern)
-                if pos != -1:
-                    cut_pos = pos + len(pattern)
-                    if 4 <= cut_pos < len(remaining):
-                        candidates.append(cut_pos)
-            if candidates:
-                # 行の長さがmax_charsの半分以上になる位置を優先
-                half = max_chars // 2
-                good = [c for c in candidates if c >= half]
-                best_pos = max(good) if good else max(candidates)
-                break
+    # テキスト全体のほぼ中央で1回だけ分割（2行制限）
+    target = len(text) // 2
+    search_start = max(target - 8, 3)
+    search_end = min(target + 8, len(text) - 1)
+    search_zone = text[search_start:search_end]
 
-        if best_pos > 0:
-            lines.append(remaining[:best_pos])
-            remaining = remaining[best_pos:]
-        else:
-            lines.append(remaining[:max_chars])
-            remaining = remaining[max_chars:]
+    best_pos = -1
+    for patterns in break_pattern_groups:
+        candidates = []
+        for pattern in patterns:
+            idx = 0
+            while True:
+                pos = search_zone.find(pattern, idx)
+                if pos == -1:
+                    break
+                cut_pos = search_start + pos + len(pattern)
+                candidates.append(cut_pos)
+                idx = pos + 1
+        if candidates:
+            # targetに最も近い位置を選ぶ
+            best_pos = min(candidates, key=lambda c: abs(c - target))
+            break
 
-    if remaining:
-        lines.append(remaining)
-    return '\n'.join(lines)
+    if best_pos > 0:
+        return text[:best_pos] + '\n' + text[best_pos:]
+
+    # パターンが見つからない場合、中央付近で分割
+    return text[:target] + '\n' + text[target:]
 
 
 def generate_japanese_srt(input_path: Path, srt_path: Path) -> None:
