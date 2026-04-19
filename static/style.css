@@ -63,6 +63,7 @@ h1 {
   margin: 12px 0 0;
   font-size: 0.85rem;
   color: #a9b3d7;
+  white-space: nowrap;
 }
 
 .option-row {
